@@ -1,0 +1,29 @@
+---
+- name: Simple EFM Prerequisite Check
+  hosts: all
+  become: yes
+  gather_facts: no
+
+  tasks:
+    - name: 1. Ensure Packages are present (Uses default Repos)
+      dnf:
+        name:
+          - lz4-1.8.3-5.el8_10.x86_64
+          - tcl-8.6.8-2.el8.x86_64
+          - java-11-openjdk-headless-11.0.25.0.9-2.el8.x86_64
+          - edb-efm51-5.1-1.el8.x86_64
+        state: present
+
+    - name: 2. Setup EDB Repo only if missing
+      shell: "curl -1sSLf 'https://downloads.enterprisedb.com/sxfqgHJc63oiPv5nvLOj0RWZikGbOLcL/enterprise/setup.rpm.sh' | bash"
+      args:
+        creates: /etc/yum.repos.d/enterprisedb-enterprise.repo
+
+    - name: 3. Verify everything with one command
+      shell: "rpm -qa | grep -E 'lz4-1.8.3-5.el8_10.x86_64|tcl-8.6.8-2.el8.x86_64|java-11-openjdk-headless-11.0.25.0.9-2.el8.x86_64|edb-efm51-5.1-1.el8.x86_64'"
+      register: final_check
+      changed_when: false
+
+    - name: Show Results
+      debug:
+        msg: "{{ final_check.stdout_lines }}"

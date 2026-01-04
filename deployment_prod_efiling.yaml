@@ -1,0 +1,67 @@
+- name: Deployment of gstat.war
+  hosts: E-FILE
+  become: yes
+  tasks:
+
+    - name: Check if ROOT directory exists
+      stat:
+        path: "/docker_volume/gstat-efile/webapps/ROOT"
+      register: root_exists
+
+    - name: Backup ROOT directory if exists (mv with date-time)
+      command: mv /docker_volume/gstat-efile/webapps/ROOT /docker_volume/gstat-efile/webapps/ROOT_{{ ansible_date_time.date | replace('-', '') }}_{{ ansible_date_time.hour }}{{ ansible_date_time.minute }}
+      when: root_exists.stat.exists
+
+    - name: Remove ROOT.war if exists
+      file:
+        path: "/docker_volume/gstat-efile/webapps/ROOT.war"
+        state: absent
+
+    - name: Copy new WAR file
+      copy:
+        src: "/home/negi/rgstat/gstat.war"
+        dest: "/docker_volume/gstat-efile/webapps/ROOT.war"
+
+    - name: Wait for ROOT directory to be extracted
+      stat:
+        path: "/docker_volume/gstat-efile/webapps/ROOT"
+      register: root_directory
+      until: root_directory.stat.exists
+      retries: 10
+      delay: 10
+
+    # Copy config files after extraction
+    - name: Copy spring-servlet.xml
+      copy:
+        src: "/docker_volume/gstat-efile/conf-files/spring-servlet.xml"
+        dest: "/docker_volume/gstat-efile/webapps/ROOT/WEB-INF/"
+        remote_src: yes
+
+    - name: Copy Hibernate config files
+      copy:
+        src: "{{ item }}"
+        dest: "/docker_volume/gstat-efile/webapps/ROOT/WEB-INF/classes/sql/"
+        remote_src: yes
+      loop:
+        - "/docker_volume/gstat-efile/conf-files/hibernate.cfg_1.xml"
+        - "/docker_volume/gstat-efile/conf-files/hibernate.cfg_cis.xml"
+
+    - name: Copy application.properties & database.properties
+      copy:
+        src: "{{ item }}"
+        dest: "/docker_volume/gstat-efile/webapps/ROOT/WEB-INF/classes/resources/"
+        remote_src: yes
+      loop:
+        - "/docker_volume/gstat-efile/conf-files/application.properties"
+        - "/docker_volume/gstat-efile/conf-files/database.properties"
+
+    - name: Restart the required containers (for WAR extraction)
+      become: yes
+      command: sudo systemctl restart {{ item }}
+      loop:
+        - container-gstat-efile--1
+        - container-gstat-efile--2
+        - container-gstat-efile--3
+        - container-gstat-efile--4
+        - container-gstat-efile--5
+

@@ -1,0 +1,10 @@
+---
+- name: Copy SSH ID to all RHEL Servers
+  hosts: rhel_servers
+  gather_facts: no
+  tasks:
+    - name: Ensure the public key is in the authorized_keys file
+      ansible.posix.authorized_key:
+        user: "{{ ansible_user }}"
+        state: present
+        key: "{{ lookup('file', '~/.ssh/id_rsa.pub') }}"

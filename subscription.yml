@@ -1,0 +1,18 @@
+---
+- name: Register RHEL servers with Subscription Manager
+  hosts: rhel_servers
+  become: yes
+  vars:
+    rh_username: "nabfid"
+    rh_password: "Pune@100"
+    auto_attach_subscription: true
+
+  tasks:
+    - name: Register and auto-attach subscription
+      community.general.redhat_subscription:   # <--- Updated line
+        state: present
+        username: "{{ rh_username }}"
+        password: "{{ rh_password }}"
+        auto_attach: "{{ auto_attach_subscription }}"
+        force_register: yes
+      register: subscription_result

@@ -1,0 +1,9 @@
+---
+  - name: Restrat haproxy
+    hosts: all
+    become: yes
+    tasks:
+      - name: Restart haproxy
+        service:
+          name: "haproxy"
+          state: restarted

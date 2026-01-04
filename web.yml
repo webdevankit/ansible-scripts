@@ -1,0 +1,104 @@
+---
+  - name: Collect All logs files 
+    hosts: all
+    ignore_errors: true
+    vars:
+      containers:
+        - gstat-efile--1
+        - gstat-efile--2
+        - gstat-efile--3
+        - gstat-efile--4
+        - gstat-efile--5
+      container_log_path: "/usr/local/tomcat/C:/logs/nclat.log"
+      log_dir: "/docker_volume/testing-logs/{{ inventory_hostname }}"
+    tasks:
+      - name: Create a directory            
+        file:           
+          path: "{{ log_dir }}"                    
+          state: directory                  
+          mode: '775'                      
+          owner: gstatuser
+      - name: collect Haproxy Logs 
+        copy:
+          src: /docker_volume/logs-haproxy/504_errors.log
+          dest: "{{ log_dir }}/504_errors.log"
+          remote_src: yes
+      - name: Collect tomcat logs 
+        copy:
+          src: "{{ item.src }}"
+          dest: "{{ item.dest }}"
+          remote_src: yes
+        loop:
+          - { src: '/docker_volume/gstat-efile/logs-efiling-1', dest: '{{ log_dir }}/' }
+          - { src: '/docker_volume/gstat-efile/logs-efiling-2', dest: '{{ log_dir }}/' }
+          - { src: '/docker_volume/gstat-efile/logs-efiling-3', dest: '{{ log_dir }}/' }
+          - { src: '/docker_volume/gstat-efile/logs-efiling-4', dest: '{{ log_dir }}/' }
+          - { src: '/docker_volume/gstat-efile/logs-efiling-5', dest: '{{ log_dir }}/' }
+      - name: collect application logs 
+        command: >
+          podman cp {{ item }}:{{ container_log_path }} {{ log_dir }}/nclat-{{ item }}.log
+        loop: "{{ containers }}"
+      - name: Start podman logs in background for each container
+        shell: |
+          nohup podman logs -f {{ item }} > {{ log_dir }}/{{ item }}-container.log 2>&1 &
+        args:
+          executable: /bin/bash
+        loop: "{{ containers }}"
+      - name: Start podman logs in background for taxtest login failed
+        shell: |
+          nohup podman logs -f {{ item }} | grep -i "loginBean.getLoginId()--TaxTest" > {{ log_dir }}/{{ item }}-container-textest.log 2>&1 &
+        args:
+          executable: /bin/bash
+        loop: "{{ containers }}"
+      - name: Truncate haproxy log file
+        shell: |
+          : > /docker_volume/logs-haproxy/haproxy.log
+        args:
+          executable: /bin/bash
+      - name: Clean up 504 error log file
+        file:
+          path: /docker_volume/logs-haproxy/504_errors.log
+          state: absent
+
+      - name: Clean up tomcat logs directories
+        shell: |
+          rm -rf {{ item }}/*
+        args:
+          executable: /bin/bash   
+        loop:
+          - /docker_volume/gstat-efile/logs-efiling-1
+          - /docker_volume/gstat-efile/logs-efiling-2
+          - /docker_volume/gstat-efile/logs-efiling-3
+          - /docker_volume/gstat-efile/logs-efiling-4
+          - /docker_volume/gstat-efile/logs-efiling-5
+
+      - name: Remove nclat.log from inside containers
+        command: >
+          podman exec {{ item }} rm -f {{ container_log_path }}
+        loop: "{{ containers }}"
+
+      - name: Stop all the containers 
+        command: > 
+          podman stop {{ item }}
+        loop: "{{ containers }}"
+
+      - name: Stop pgpool container
+        command: > 
+          podman stop pgpool-II
+
+      - name: Wait for 5 seconds before restarting containers
+        pause:
+          seconds: 5
+
+      - name: Start all the containers 
+        command: > 
+          podman start {{ item }}
+        loop: "{{ containers }}"
+
+      - name: Start pgpool container   
+        command: >                    
+          podman start pgpool-II       
+      - name: Restart haproxy
+        service:
+          name: "haproxy"
+          state: restarted

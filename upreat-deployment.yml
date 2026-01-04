@@ -1,0 +1,123 @@
+---
+- name: Secure WAR Deployment to Tomcat
+  hosts: all
+  become: true
+  vars:
+    tomcat_webapps_path: "/WH-NCLT/upreat-tomcat/webapps"
+    app_name: "upreat"
+    target_environments:
+      - webapps_path: "/WH-NCLT/upreat-tomcat/webapps"
+        ROOT_dir: "/WH-NCLT/upreat-tomcat/webapps/ROOT"
+        name: "upreat1"
+      - webapps_path: "/WH-NCLT/upreat-tomcat/webapps-sch"
+        ROOT_dir: "/WH-NCLT/upreat-tomcat/webapps-sch/ROOT"
+        name: "upreat2"
+    config_dir: "/WH-NCLT/upreat-tomcat/conf-files"
+
+  tasks:
+    - name: Ensure the temp directory exists on the remote host
+      ansible.builtin.file:
+        path: /tmp/code
+        state: directory
+        mode: '0755'
+
+    - name: Copy upreat.war from local machine to /tmp/code on remote host
+      ansible.builtin.copy:
+        src: "{{ app_name }}.war"
+        dest: "/tmp/code/{{ app_name }}.war"
+
+    - name: Check if the old WAR file exists for backup
+      ansible.builtin.stat:
+        path: "{{ tomcat_webapps_path }}/ROOT.war"
+      register: old_war_stat
+
+    - name: Set timestamp for backup directory
+      ansible.builtin.set_fact:
+        backup_timestamp: "{{ ansible_date_time.iso8601_basic_short }}"
+
+    - name: START DEPLOYMENT LOOP (Target: {{ item.name }})
+      loop: "{{ target_environments }}"
+
+      block:
+        - name: Check if the old WAR file exists for backup
+          ansible.builtin.stat:
+            path: "{{ item.webapps_path }}/ROOT.war"
+          register: old_war_stat
+
+        - name: Create secure backup of existing WAR file (if found)
+          when: old_war_stat.stat.exists
+          ansible.builtin.copy:
+            src: "{{ item.webapps_path }}/ROOT.war"
+            dest: "{{ item.webapps_path }}/backup/ROOT_BACKUP_{{ backup_timestamp }}.war"
+            remote_src: true 
+            owner: root
+            group: root
+            mode: '0644'
+
+        - name: ENSURE OLD ROOT DIRECTORY IS DELETED
+          ansible.builtin.file:
+            path: "{{ item.ROOT_dir }}"
+            state: absent
+          when: old_war_stat.stat.exists 
+
+
+        - name: Deploy the new WAR file (by moving it into webapps)
+          ansible.builtin.copy:
+            src: "/tmp/code/{{ app_name }}.war"
+            dest: "{{ item.webapps_path }}/ROOT.war"
+            remote_src: true 
+            owner: root
+            group: root
+            mode: '0644'
+
+        - name: Wait for Tomcat to fully extract the WAR file
+          ansible.builtin.wait_for:
+            path: "{{ item.ROOT_dir }}"
+            state: present
+            timeout: 60 
+            delay: 5
+
+        - name: Copy environment files to the extracted application directory
+          ansible.builtin.copy:
+            src: "{{ sub_item.src }}" 
+            dest: "{{ item.ROOT_dir }}/{{ sub_item.dest }}"
+            remote_src: true
+            owner: root
+            group: root
+            mode: '0644'
+          loop:
+            - { src: "{{ config_dir }}/hibernate.cfg_cis.xml", dest: "WEB-INF/classes/sql/hibernate.cfg_cis.xml" } 
+            - { src: "{{ config_dir }}/hibernate.cfg_1.xml", dest: "WEB-INF/classes/sql/hibernate.cfg_1.xml" }
+            - { src: "{{ config_dir }}/application.properties", dest: "WEB-INF/classes/resources/application.properties" }
+            - { src: "{{ config_dir }}/database.properties", dest: "WEB-INF/classes/resources/database.properties" }
+
+    - name: Copy spring-servlet file to the extracted application directory 
+      ansible.builtin.copy:                                    
+        src: "{{ config_dir }}/spring-servlet.xml"                              
+        dest: "/WH-NCLT/upreat-tomcat/webapps/ROOT/WEB-INF/spring-servlet.xml"        
+        remote_src: true                                       
+        owner: root                                            
+        group: root                                            
+        mode: '0644'      
+
+    - name: Copy spring-servlet file to the extracted application directory 
+      ansible.builtin.copy:                                    
+        src: "{{ config_dir }}/spring-servlet.xml-sch"                              
+        dest: "/WH-NCLT/upreat-tomcat/webapps-sch/ROOT/WEB-INF/spring-servlet.xml"        
+        remote_src: true                                       
+        owner: root                                            
+        group: root                                            
+        mode: '0644'      
+
+    - name: Restart the services
+      ansible.builtin.service:
+        name: "{{ item.service_name }}"
+        state: restarted
+      loop:
+        - { service_name: "upreat_efiling1.service"}
+        - { service_name: "upreat_efiling2.service"}
+
+    - name: Remove the temporary /tmp/code directory
+      ansible.builtin.file:
+        path: /tmp/code
+        state: absent

@@ -1,0 +1,39 @@
+---
+- name: Automate EDB-EFM Installation
+  hosts: rhel_servers
+  gather_facts: yes
+  tasks:
+    - name: 1. Install TCL and LZ4 from URL
+      dnf:
+        name:
+          - https://www.rpmfind.net/linux/almalinux/8.10/BaseOS/x86_64/os/Packages/tcl-8.6.8-2.el8.x86_64.rpm
+          - https://rpmfind.net/linux/almalinux/8.10/BaseOS/x86_64/os/Packages/lz4-1.8.3-5.el8_10.x86_64.rpm
+        state: present
+        disable_gpg_check: yes
+
+    - name: 2. Ensure Java 11 is installed
+      dnf:
+        name: java-11-openjdk-headless
+        state: present
+
+    - name: 3. Setup EDB Repository
+      shell: |
+        curl -1sSLf 'https://downloads.enterprisedb.com/sxfqgHJc63oiPv5nvLOj0RWZikGbOLcL/enterprise/setup.rpm.sh' | bash
+      args:
+        creates: /etc/yum.repos.d/enterprisedb-enterprise.repo
+
+    - name: 4. Install EDB-EFM 5.1
+      dnf:
+        name: edb-efm51
+        state: present
+
+    - name: 5. Verify Installation and Java Version
+      shell: |
+        rpm -qa | grep -i efm
+        java -version
+      register: final_check
+      changed_when: false
+
+    - name: 6. Show Verification Result
+      debug:
+        var: final_check.stdout_lines

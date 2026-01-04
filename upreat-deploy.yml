@@ -1,0 +1,44 @@
+---
+- name: Create a directory in /tmp/
+  ansible.builtin.file:
+    path: /tmp/code
+    state: directory
+    mode: '0755'
+    owner: root  
+    group: root  
+    
+- name: Deploying UPREAT War File 
+  ansible.builtin.copy:
+    src: "upreat.war"
+    dest: "/tmp/code/upreat.war"
+    
+- name: Copy environment files to the extracted ROOT application directory
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: gstatuser
+    group: users
+    mode: '0644'
+    remote_src: true
+  loop:
+    - { src: "{{ config_dir }}/spring-servlet.xml", dest: "{{ ROOT_dir }}/WEB-INF/spring-servlet.xml" }
+    - { src: "{{ config_dir }}/hibernate.cfg_cis.xml", dest: "{{ ROOT_dir }}/WEB-INF/classes/sql/hibernate.cfg_cis.xml" }
+    - { src: "{{ config_dir }}/hibernate.cfg_1.xml", dest: "{{ ROOT_dir }}/WEB-INF/classes/sql/hibernate.cfg_1.xml" }
+    - { src: "{{ config_dir }}/application.properties", dest: "{{ ROOT_dir }}/WEB-INF/classes/resources/application.properties" }
+    - { src: "{{ config_dir }}/database.properties", dest: "{{ ROOT_dir }}/WEB-INF/classes/resources/database.properties" }
+
+- name: Stop the gstat-efile-pipeline container
+  containers.podman.podman_container:
+    name: gstat-efile-pipeline
+    state: stopped  
+    stop_timeout: 30
+
+- name: Pause for 5 seconds to allow resources to release
+  ansible.builtin.pause:
+    seconds: 5
+
+- name: Start the gstat-efile-pipeline container
+  containers.podman.podman_container:
+    name: gstat-efile-pipeline
+    state: started 
+

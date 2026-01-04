@@ -1,0 +1,18 @@
+---
+- name: Run telnet connectivity checks from multiple sources
+  hosts: telnet         # This targets the group defined in your inventory
+  gather_facts: false           # Not needed for this simple script, speeds up execution
+
+  tasks:
+
+    - name: Execute telnet.sh script on remote host
+      ansible.builtin.shell:
+        cmd: /home/gstatuser/telnet.sh      # Path to the script relative to the playbook location OR absolute path
+                              # Make sure telnet.sh is in the same directory as this playbook
+      register: telnet_results # Capture the output of the script
+    - name: Display telnet check results for each source
+      ansible.builtin.debug:
+        msg: |
+          --- Results from {{ inventory_hostname }} ---
+          {{ telnet_results.stdout }}
+          {{ telnet_results.stderr }}
